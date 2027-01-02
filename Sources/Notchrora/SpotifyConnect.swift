@@ -38,7 +38,8 @@ final class SpotifyConnect {
     static let scopes = "user-read-playback-state user-modify-playback-state"
 
     weak var model: IslandModel?
-    private var access: (token: String, until: Date)?
+    /// Set by the self-test, so that it needs neither a sign-in nor the token file.
+    var access: (token: String, until: Date)?
     private var listener: NWListener?
     private var verifier = ""
     private var state = ""

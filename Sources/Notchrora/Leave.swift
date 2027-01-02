@@ -193,12 +193,13 @@ extension Leave {
 
 final class LeaveWatcher: NSObject, CLLocationManagerDelegate {
     private let model: IslandModel
+    private let store: UserDefaults
     private let manager = CLLocationManager()
     private var location: CLLocation?
     private var locatedAt: Date?
     private var locating = false
     /// Ortstext → aufgelöster Ort (nil = kein echter Ort; Fehlschläge werden auch gemerkt).
-    private var places: [String: LeavePlace?] = [:]
+    var places: [String: LeavePlace?] = [:]
     private var resolving = Set<String>()
     private var plans: [String: LeavePlan] = [:]
     private var distances: [String: [TravelMode: Double]] = [:]
@@ -210,10 +211,10 @@ final class LeaveWatcher: NSObject, CLLocationManagerDelegate {
     private var exact: Timer?
     private var bag: AnyCancellable?
 
-    init(model: IslandModel) { self.model = model }
+    init(model: IslandModel, store: UserDefaults = .standard) { self.model = model; self.store = store }
 
     private var chosenMode: TravelMode {
-        TravelMode(rawValue: UserDefaults.standard.string(forKey: "leaveMode") ?? "") ?? .driving
+        TravelMode(rawValue: store.string(forKey: "leaveMode") ?? "") ?? .driving
     }
 
     private var authorized: Bool {
@@ -256,9 +257,9 @@ final class LeaveWatcher: NSObject, CLLocationManagerDelegate {
 
         switch manager.authorizationStatus {
         case .notDetermined:
-            let last = UserDefaults.standard.object(forKey: "leaveAskedAt") as? Date
+            let last = store.object(forKey: "leaveAskedAt") as? Date
             if Leave.askDue(now: now, lastAsked: last, denied: false, onboarded: OnboardingWindow.done, hasCandidate: true) {
-                UserDefaults.standard.set(now, forKey: "leaveAskedAt")
+                store.set(now, forKey: "leaveAskedAt")
                 log("Losgehen: frage nach dem Standort")
                 model.post(Notice(kind: .info, appName: L("Time to leave"), title: L("Location for “Time to leave”"), body: "", card: "leave-ask", hold: 60))
             }
@@ -337,7 +338,7 @@ final class LeaveWatcher: NSObject, CLLocationManagerDelegate {
     private var coords: [String: CLLocationCoordinate2D] = [:]
     private func placeCoordinate(_ p: LeavePlace) -> CLLocationCoordinate2D? { coords[p.address] }
 
-    private func planned(_ e: CalEvent, _ place: LeavePlace, _ times: [TravelMode: TimeInterval], _ meters: [TravelMode: Double]) {
+    func planned(_ e: CalEvent, _ place: LeavePlace, _ times: [TravelMode: TimeInterval], _ meters: [TravelMode: Double]) {
         let mode = times[chosenMode] != nil ? chosenMode : TravelMode.allCases.first { times[$0] != nil }
         guard let mode, let travel = times[mode], travel <= Leave.horizon,
               !Leave.tooClose(meters: place.metersAway, travel: travel) else {
@@ -357,8 +358,7 @@ final class LeaveWatcher: NSObject, CLLocationManagerDelegate {
 
     // MARK: Karte zeigen
 
-    private func evaluate() {
-        let now = Date()
+    func evaluate(_ now: Date = Date()) {
         for (id, plan) in plans {
             guard let e = model.events.first(where: { $0.id == id }),
                   let place = places[e.place.trimmingCharacters(in: .whitespacesAndNewlines)] ?? nil else { continue }
@@ -389,14 +389,14 @@ final class LeaveWatcher: NSObject, CLLocationManagerDelegate {
         exact = Timer.scheduledTimer(withTimeInterval: next.timeIntervalSince(now) + 0.3, repeats: false) { [weak self] _ in self?.evaluate() }
     }
 
-    private func later() {
+    func later() {
         model.dismissPeek()
         guard let c = model.leave else { return }
         if Date() < c.plan.leaveAt { again[c.event.id] = c.plan.leaveAt; schedule() }
     }
 
-    private func pick(_ mode: TravelMode) {
-        UserDefaults.standard.set(mode.rawValue, forKey: "leaveMode")
+    func pick(_ mode: TravelMode) {
+        store.set(mode.rawValue, forKey: "leaveMode")
         guard var c = model.leave, let travel = c.plan.times[mode] else { return }
         c.plan.mode = mode
         c.plan.leaveAt = Leave.leaveAt(start: c.event.start, travel: travel)

@@ -46,7 +46,7 @@ enum Corner {
     }
 
     static func eventWidth(_ m: IslandModel, _ e: CalEvent) -> CGFloat {
-        let title = Theme.textWidth(e.label(discreet: m.discreet), TypeScale.body, 500) + (e.role.symbol == nil ? 0 : 14)
+        let title = Theme.textWidth(e.label(discreet: m.discreet), TypeScale.body, 500) + (e.role.symbol == nil ? 0 : 16)
         let text = title + Theme.textWidth(" · " + time(e, now: m.now), TypeScale.body, mono: true)
         return min(most, (outer + dot + space + text + 3 + (action(m, e) == nil ? 0 : space + button) + inner).rounded(.up))
     }

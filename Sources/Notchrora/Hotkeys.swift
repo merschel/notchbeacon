@@ -63,9 +63,9 @@ final class Hotkeys {
         }
     }
 
-    private func track() {
+    private func track(_ now: Date = Date()) {
         let id = model.visibleAsk?.id
-        if id != seen?.id { seen = id.map { ($0, Date()) } }
+        if id != seen?.id { seen = id.map { ($0, now) } }
     }
 
     private func register(_ id: UInt32, _ key: Int, mods: Int = controlKey | optionKey) {
@@ -81,8 +81,8 @@ final class Hotkeys {
         if let ref = refs.removeValue(forKey: id) { UnregisterEventHotKey(ref) }
     }
 
-    private func answer(_ reply: String) {
-        track()
+    func answer(_ reply: String, now: Date = Date()) {
+        track(now)
         // Ist gerade keine Freigabe zu sehen, holt das Kürzel sie nur hervor – beantwortet wird nichts Ungesehenes.
         guard let ask = model.visibleAsk else { model.resurfaceAsk(); return }
         // Fragen lassen sich nicht per Kürzel beantworten – ⌃⌥Y springt stattdessen zur Session.
@@ -91,12 +91,12 @@ final class Hotkeys {
             return
         }
         // Eine Freigabe muss knapp eine Sekunde zu sehen gewesen sein (schützt vor Wechsel im letzten Moment und Doppeltipper).
-        guard let s = seen, s.id == ask.id, Date().timeIntervalSince(s.since) > 0.8 else { return }
+        guard let s = seen, s.id == ask.id, now.timeIntervalSince(s.since) > 0.8 else { return }
         if reply == "allow", !ask.risk.isEmpty { return }
         model.answer?(ask, reply)
     }
 
-    private func jump() {
+    func jump() {
         let target = model.sessions.first { $0.status == .waiting } ?? model.sessions.first
         if let ask = model.asks.first(where: { $0.live && $0.sessionID == target?.id }) { model.askInApp(ask, shortcut: true); return }
         if let target { model.openSession?(target) } else { Apps.activate(Apps.claude) }

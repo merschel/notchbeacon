@@ -39,24 +39,9 @@ struct SettingsView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // Eigene Reiterleiste: die von macOS versteckt Reiter hinter einem Pfeil, sobald der Platz knapp wird.
-            HStack(spacing: 4) {
-                ForEach(Array(Self.tabs.enumerated()), id: \.offset) { i, t in
-                    Button { tab = i } label: {
-                        VStack(spacing: 4) {
-                            Image(systemName: t.1).font(.system(size: 17))
-                            Text(t.0).font(.system(size: 11)).lineLimit(1).fixedSize()
-                        }
-                        .foregroundStyle(tab == i ? Color.accentColor : Color.secondary)
-                        .padding(.horizontal, 10).padding(.vertical, 7)
-                        .background(RoundedRectangle(cornerRadius: 7).fill(tab == i ? Color.primary.opacity(0.10) : .clear))
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(.top, 10).padding(.bottom, 8)
-            .frame(maxWidth: .infinity)
+            bar
+                .padding(.top, 10).padding(.bottom, 8)
+                .frame(maxWidth: .infinity)
             Divider()
             Group {
                 switch tab {
@@ -70,6 +55,25 @@ struct SettingsView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(width: 760, height: 540)
+    }
+
+    /// Eigene Reiterleiste: die von macOS versteckt Reiter hinter einem Pfeil, sobald der Platz knapp wird.
+    var bar: some View {
+        HStack(spacing: 4) {
+            ForEach(Array(Self.tabs.enumerated()), id: \.offset) { i, t in
+                Button { tab = i } label: {
+                    VStack(spacing: 4) {
+                        Image(systemName: t.1).font(.system(size: 17))
+                        Text(t.0).font(.system(size: 11)).lineLimit(1).fixedSize()
+                    }
+                    .foregroundStyle(tab == i ? Color.accentColor : Color.secondary)
+                    .padding(.horizontal, 10).padding(.vertical, 7)
+                    .background(RoundedRectangle(cornerRadius: 7).fill(tab == i ? Color.primary.opacity(0.10) : .clear))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
     }
 }
 

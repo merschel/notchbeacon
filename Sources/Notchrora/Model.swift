@@ -335,7 +335,7 @@ final class IslandModel: ObservableObject {
     var silent: Bool { meetingSetting == .on || (meetingSetting == .auto && sharing) }
 
     /// Welche Mitteilungen aufklappen dürfen.
-    @Published var filter = NoticeFilter.load() { didSet { filter.save() } }
+    @Published var filter = NoticeFilter.load() { didSet { if loaded { filter.save() } } }
     /// Gehört eine Mitteilung der Claude-App zu einer Session, die Notchrora schon über die Hooks kennt?
     func isHookSession(thread: String, ident: String) -> Bool {
         let hay = (thread + " " + ident).lowercased()

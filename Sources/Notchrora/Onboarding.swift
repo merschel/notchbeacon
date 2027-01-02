@@ -156,9 +156,10 @@ private struct OnboardingView: View {
             // Rechts: der Schritt selbst, darunter Zurück/Weiter.
             VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: 12) { page }
+                    .background { if let probe = Spot.probe { GeometryReader { g in let _ = probe("page", g.frame(in: .global)); Color.clear } } }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .padding(.horizontal, 26).padding(.top, 24)
-                Divider()
+                Divider().background { if let probe = Spot.probe { GeometryReader { g in let _ = probe("line", g.frame(in: .global)); Color.clear } } }
                 HStack {
                     if step > 0 { Button(L("Back")) { step -= 1 } }
                     Spacer()
@@ -422,11 +423,7 @@ extension Demo {
     /// Probebild einer Assistenten-Seite: `Notchrora --snapshot-setup <png> <schritt 0…6>`.
     @MainActor static func snapshotSetup(to path: String, step: Int) {
         Probe.setupStep = step
-        let m = IslandModel(persist: false)
-        m.calendars = [CalendarChoice(id: "1", title: L("Work"), account: "Google", enabled: true),
-                       CalendarChoice(id: "2", title: L("Private"), account: "Google", enabled: true),
-                       CalendarChoice(id: "3", title: L("Holidays in Germany"), account: "Google", enabled: false)]
-        let host = NSHostingView(rootView: OnboardingView(model: m) {})
+        let host = setupHost()
         host.frame = NSRect(x: 0, y: 0, width: 760, height: 540)
         let w = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
         w.contentView = host
@@ -435,5 +432,14 @@ extension Demo {
         guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
         host.cacheDisplay(in: host.bounds, to: rep)
         try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+    }
+
+    /// The assistant at the step in `Probe.setupStep`, for previews and the self-test.
+    @MainActor static func setupHost() -> NSView {
+        let m = IslandModel(persist: false)
+        m.calendars = [CalendarChoice(id: "1", title: L("Work"), account: "Google", enabled: true),
+                       CalendarChoice(id: "2", title: L("Private"), account: "Google", enabled: true),
+                       CalendarChoice(id: "3", title: L("Holidays in Germany"), account: "Google", enabled: false)]
+        return NSHostingView(rootView: OnboardingView(model: m) {})
     }
 }

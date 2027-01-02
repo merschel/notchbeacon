@@ -10,6 +10,7 @@ struct ClaudeDay: Equatable {
 
 final class ClaudeStats {
     private let model: IslandModel
+    private let root: URL
     private let queue = DispatchQueue(label: "notchrora.stats", qos: .utility)
     private var timer: Timer?
     // Je Datei: bis wohin schon gelesen wurde. So wird ein Protokoll nur einmal ganz gelesen, danach nur der Zuwachs.
@@ -21,7 +22,9 @@ final class ClaudeStats {
     private var tokens = 0
     private var tools = 0
 
-    init(model: IslandModel) { self.model = model }
+    init(model: IslandModel, root: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/projects")) {
+        self.model = model; self.root = root
+    }
 
     func start() {
         timer = Timer.scheduledTimer(withTimeInterval: 120, repeats: true) { [weak self] _ in self?.scan() }
@@ -31,27 +34,29 @@ final class ClaudeStats {
     private func scan() {
         queue.async { [weak self] in
             guard let self else { return }
-            let cal = Calendar.current
-            let start = cal.startOfDay(for: Date())
-            let key = ISO8601DateFormatter.string(from: start, timeZone: .current, formatOptions: [.withFullDate])
-            if key != self.day {            // neuer Tag: von vorn zählen
-                self.day = key; self.offsets = [:]; self.seen = []; self.sessions = []; self.perProject = [:]
-                self.tokens = 0; self.tools = 0
-            }
-            let fm = FileManager.default
-            let root = fm.homeDirectoryForCurrentUser.appendingPathComponent(".claude/projects")
-            for dir in (try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? [] {
-                for file in (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
-                where file.pathExtension == "jsonl" {
-                    let changed = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
-                    guard changed >= start else { continue }
-                    self.read(file, since: start)
-                }
-            }
-            let top = self.perProject.max { $0.value < $1.value }?.key ?? ""
-            let result = ClaudeDay(tokens: self.tokens, sessions: self.sessions.count, tools: self.tools, top: top)
+            let result = self.count(Date())
             DispatchQueue.main.async { if self.model.today != result { self.model.today = result } }
         }
+    }
+
+    /// Reads what is new since the last call and returns the day so far.
+    func count(_ now: Date) -> ClaudeDay {
+        let start = Calendar.current.startOfDay(for: now)
+        let key = ISO8601DateFormatter.string(from: start, timeZone: .current, formatOptions: [.withFullDate])
+        if key != day {            // neuer Tag: von vorn zählen
+            day = key; offsets = [:]; seen = []; sessions = []; perProject = [:]
+            tokens = 0; tools = 0
+        }
+        let fm = FileManager.default
+        for dir in (try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? [] {
+            for file in (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+            where file.pathExtension == "jsonl" {
+                let changed = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+                guard changed >= start else { continue }
+                read(file, since: start)
+            }
+        }
+        return ClaudeDay(tokens: tokens, sessions: sessions.count, tools: tools, top: perProject.max { $0.value < $1.value }?.key ?? "")
     }
 
     private func read(_ file: URL, since start: Date) {
