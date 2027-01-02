@@ -1127,10 +1127,15 @@ struct MusicLipMenu: View {
     @ObservedObject var model: IslandModel
     @State private var hovered: String?
 
-    var body: some View {
+    /// Without the fixed size, so that the self-test can see whether it fits.
+    var content: some View {
         Group {
             if let t = model.track { playing(t) } else { idle }
         }
+    }
+
+    var body: some View {
+        content
         .modifier(LandedOverlay(model: model, place: .lip, dock: true))
         .padding(LipSpot.menuPad)
         .frame(width: LipSpot.menuSize.width, height: LipSpot.menuHeight(music: model.track != nil))

@@ -44,7 +44,7 @@ enum Transcriber {
     }
 
     /// Fasst die erkannten Stücke zu Absätzen zusammen: neuer Absatz nach gut einer halben Minute oder einer längeren Pause.
-    private static func layout(_ parts: [(start: Double, text: String)]) -> String {
+    static func layout(_ parts: [(start: Double, text: String)]) -> String {
         var out: [String] = []
         var current = "", began = 0.0, last = 0.0
         func stamp(_ s: Double) -> String {

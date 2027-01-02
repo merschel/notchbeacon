@@ -21,14 +21,15 @@ struct HourWeather: Identifiable, Equatable {
 /// Der Ortsname und seine Koordinaten verlassen dabei den Mac – sonst nichts. Ohne festgelegten Ort passiert nichts.
 final class WeatherSource {
     private let model: IslandModel
+    private let store: UserDefaults
     private var timer: Timer?
     private var place: (name: String, lat: Double, lon: Double)?
 
-    init(model: IslandModel) { self.model = model }
+    init(model: IslandModel, store: UserDefaults = .standard) { self.model = model; self.store = store }
 
     func start() {
         model.setWeatherCity = { [weak self] city in
-            UserDefaults.standard.set(city, forKey: "weatherCity")
+            self?.store.set(city, forKey: "weatherCity")
             self?.place = nil
             self?.model.weather = nil
             self?.refresh()
@@ -37,7 +38,7 @@ final class WeatherSource {
         refresh()
     }
 
-    private var city: String { (UserDefaults.standard.string(forKey: "weatherCity") ?? "").trimmingCharacters(in: .whitespaces) }
+    private var city: String { (store.string(forKey: "weatherCity") ?? "").trimmingCharacters(in: .whitespaces) }
 
     private func get(_ url: URL, _ done: @escaping ([String: Any]) -> Void) {
         URLSession.shared.dataTask(with: url) { data, _, error in
@@ -49,7 +50,7 @@ final class WeatherSource {
         }.resume()
     }
 
-    private func refresh() {
+    func refresh() {
         model.weatherCity = city
         guard !city.isEmpty else { return }
         if let place { load(place); return }
@@ -75,31 +76,38 @@ final class WeatherSource {
                         .init(name: "forecast_hours", value: "9"), .init(name: "timeformat", value: "unixtime"),
                         .init(name: "forecast_days", value: "1"), .init(name: "timezone", value: "auto")]
         get(c.url!) { [weak self] j in
-            guard let cur = j["current"] as? [String: Any], let t = cur["temperature_2m"] as? Double else { return }
-            let daily = j["daily"] as? [String: Any]
-            let hi = (daily?["temperature_2m_max"] as? [Double])?.first ?? t
-            let lo = (daily?["temperature_2m_min"] as? [Double])?.first ?? t
-            let code = cur["weather_code"] as? Int ?? 0
-            let day = (cur["is_day"] as? Int ?? 1) == 1
-            if let h = j["hourly"] as? [String: Any], let times = h["time"] as? [Double],
-               let temps = h["temperature_2m"] as? [Double], let codes = h["weather_code"] as? [Int] {
-                let rain = h["precipitation_probability"] as? [Any] ?? []
-                let light = h["is_day"] as? [Int] ?? []
-                var hours: [HourWeather] = []
-                let cutoff = Date().addingTimeInterval(-1800)
-                for i in 0..<min(times.count, temps.count, codes.count) {
-                    let time = Date(timeIntervalSince1970: times[i])
-                    guard time > cutoff else { continue }
-                    let isDay: Bool = i < light.count ? light[i] == 1 : true
-                    let chance: Int = i < rain.count ? (rain[i] as? Int ?? 0) : 0
-                    let temp = Int(temps[i].rounded())
-                    hours.append(HourWeather(time: time, temperature: temp, symbol: Self.symbol(codes[i], day: isDay), rain: chance))
-                }
-                self?.model.forecast = hours
-            }
-            self?.model.weather = Weather(city: p.name, temperature: Int(t.rounded()), high: Int(hi.rounded()), low: Int(lo.rounded()),
-                                          symbol: Self.symbol(code, day: day))
+            guard let r = Self.read(j, city: p.name, now: Date()) else { return }
+            if let hours = r.hours { self?.model.forecast = hours }
+            self?.model.weather = r.weather
         }
+    }
+
+    /// The answer of Open-Meteo. `hours` nil: no forecast in it, the one shown stays.
+    static func read(_ j: [String: Any], city: String, now: Date) -> (weather: Weather, hours: [HourWeather]?)? {
+        guard let cur = j["current"] as? [String: Any], let t = cur["temperature_2m"] as? Double else { return nil }
+        let daily = j["daily"] as? [String: Any]
+        let hi = (daily?["temperature_2m_max"] as? [Double])?.first ?? t
+        let lo = (daily?["temperature_2m_min"] as? [Double])?.first ?? t
+        let code = cur["weather_code"] as? Int ?? 0
+        let day = (cur["is_day"] as? Int ?? 1) == 1
+        var forecast: [HourWeather]?
+        if let h = j["hourly"] as? [String: Any], let times = h["time"] as? [Double],
+           let temps = h["temperature_2m"] as? [Double], let codes = h["weather_code"] as? [Int] {
+            let rain = h["precipitation_probability"] as? [Any] ?? []
+            let light = h["is_day"] as? [Int] ?? []
+            var hours: [HourWeather] = []
+            let cutoff = now.addingTimeInterval(-1800)
+            for i in 0..<min(times.count, temps.count, codes.count) {
+                let time = Date(timeIntervalSince1970: times[i])
+                guard time > cutoff else { continue }
+                let isDay: Bool = i < light.count ? light[i] == 1 : true
+                let chance: Int = i < rain.count ? (rain[i] as? Int ?? 0) : 0
+                let temp = Int(temps[i].rounded())
+                hours.append(HourWeather(time: time, temperature: temp, symbol: symbol(codes[i], day: isDay), rain: chance))
+            }
+            forecast = hours
+        }
+        return (Weather(city: city, temperature: Int(t.rounded()), high: Int(hi.rounded()), low: Int(lo.rounded()), symbol: symbol(code, day: day)), forecast)
     }
 
     static func symbol(_ code: Int, day: Bool) -> String {

@@ -161,7 +161,18 @@ final class CalendarSource {
         week.sort { ($0.start, $0.title) < ($1.start, $1.title) }
         model.week = Array(week.prefix(150))
         model.now = now
+        remind(Array(events), now: now)
+        // Nächster fälliger Zeitpunkt: fünf Minuten vor einem Termin oder sein Beginn.
+        let due = events.filter { !$0.spansDays }.flatMap { [$0.start.addingTimeInterval(-300), $0.start.addingTimeInterval(-1)] }
+            .map { $0.timeIntervalSince(now) }.filter { $0 > 0.5 }.min()
+        exact?.invalidate()
+        if let due, due < 3600 {
+            exact = Timer.scheduledTimer(withTimeInterval: due + 0.2, repeats: false) { [weak self] _ in self?.reload() }
+        }
+    }
 
+    /// Posts the reminders that are due, each one once.
+    func remind(_ events: [CalEvent], now: Date) {
         for e in events where !e.spansDays {      // Abwesenheit über Tage: keine Erinnerung um Mitternacht
             let secs = e.start.timeIntervalSince(now)
             let key5 = e.id + "-5", key0 = e.id + "-0"
@@ -181,13 +192,6 @@ final class CalendarSource {
                 model.post(Notice(kind: .calendar, appID: "com.apple.iCal", appName: app, title: e.title,
                                   body: L("Starting now"), url: e.joinURL, hold: 60, sound: true, event: e))
             }
-        }
-        // Nächster fälliger Zeitpunkt: fünf Minuten vor einem Termin oder sein Beginn.
-        let due = events.filter { !$0.spansDays }.flatMap { [$0.start.addingTimeInterval(-300), $0.start.addingTimeInterval(-1)] }
-            .map { $0.timeIntervalSince(now) }.filter { $0 > 0.5 }.min()
-        exact?.invalidate()
-        if let due, due < 3600 {
-            exact = Timer.scheduledTimer(withTimeInterval: due + 0.2, repeats: false) { [weak self] _ in self?.reload() }
         }
     }
 
@@ -229,6 +233,7 @@ final class ClaudeSource {
 
     /// Wohin die Antworten gehen: Der Selbsttest nimmt einen Wegwerf-Ordner.
     var answerDir = ClaudeSource.answers
+    var eventDir = ClaudeSource.events
     /// Protokollzeile für jede Abgabe einer Frage an Claude: nur der Grund, nie der Inhalt.
     var note: (String) -> Void = { log("Frage an Claude abgegeben: \($0)") }
     private var frontWatch: NSObjectProtocol?
@@ -280,9 +285,9 @@ final class ClaudeSource {
         try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
     }
 
-    private func drain() {
+    func drain() {
         let fm = FileManager.default
-        let all: [URL] = (try? fm.contentsOfDirectory(at: Self.events, includingPropertiesForKeys: nil)) ?? []
+        let all: [URL] = (try? fm.contentsOfDirectory(at: eventDir, includingPropertiesForKeys: nil)) ?? []
         var dated: [(url: URL, date: Date)] = []
         for u in all where ["json", "end", "free"].contains(u.pathExtension) {
             let d = (try? fm.attributesOfItem(atPath: u.path))?[.modificationDate] as? Date
@@ -806,8 +811,7 @@ final class ClaudeSource {
         return out.isEmpty ? id : out
     }
 
-    private func prune() {
-        let now = Date()
+    func prune(_ now: Date = Date()) {
         // „Arbeitet“ ohne jedes Lebenszeichen: Abgebrochene Durchgänge (Esc) melden kein „Stop“, und
         // Hintergrundarbeit (z. B. ein Server, der weiterläuft) meldet sich oft nie zurück.
         // Ohne Hook-Ereignis gilt die Session nach einer Weile als fertig statt als arbeitend.
@@ -847,7 +851,8 @@ final class NotificationSource {
     private static let ignored: Set<String> = ["com.apple.gamepolicynotifications"]
 
     private let model: IslandModel
-    private let path = NSHomeDirectory() + "/Library/Group Containers/group.com.apple.usernoted/db2/db"
+    private let path: String
+    private let store: UserDefaults
     private var lastID: Int64 = -1
     private var lastStamp: [Date?] = []
     /// Geplante Mitteilungen (z. B. Kalender-Erinnerungen) stehen schon vor der Zustellung in der DB.
@@ -856,7 +861,10 @@ final class NotificationSource {
     private var timer: Timer?
     private var loggedError = false
 
-    init(model: IslandModel) { self.model = model }
+    /// The self-test brings its own database and settings.
+    init(model: IslandModel, path: String = NSHomeDirectory() + "/Library/Group Containers/group.com.apple.usernoted/db2/db", store: UserDefaults = .standard) {
+        self.model = model; self.path = path; self.store = store
+    }
 
     func start() {
         poll()
@@ -891,7 +899,7 @@ final class NotificationSource {
         return [path, path + "-wal"].map { (try? fm.attributesOfItem(atPath: $0))?[.modificationDate] as? Date }
     }
 
-    private func poll() {
+    func poll() {
         guard let s = stamp() else {
             let fd = Darwin.open(path, O_RDONLY); let e = errno; if fd >= 0 { close(fd) }
             fail("Datenbank nicht lesbar (Festplattenvollzugriff fehlt?) – errno \(fd >= 0 ? 0 : e)"); return
@@ -918,7 +926,7 @@ final class NotificationSource {
         }
 
         let initial = lastID < 0
-        let seenID = Int64(UserDefaults.standard.integer(forKey: "lastNoticeID"))
+        let seenID = Int64(store.integer(forKey: "lastNoticeID"))
         guard let rows = read(db, initial ? "ORDER BY r.rec_id DESC LIMIT 8"
                                           : "WHERE r.rec_id > ?1 ORDER BY r.rec_id ASC LIMIT 20",
                               initial ? nil : lastID) else { return }
@@ -933,7 +941,7 @@ final class NotificationSource {
                 emit(row, peek: seenID > 0 && row.id > seenID && now.timeIntervalSince(row.date) < 600)
             }
         }
-        if maxID > seenID { UserDefaults.standard.set(maxID, forKey: "lastNoticeID") }
+        if maxID > seenID { store.set(Int(maxID), forKey: "lastNoticeID") }
         if initial { log("Mitteilungen verbunden, letzte ID \(maxID), geplant \(pending.count)") }
         dropRead(db, now: now)
         model.notificationsDenied = false

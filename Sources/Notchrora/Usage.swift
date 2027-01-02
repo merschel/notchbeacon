@@ -41,14 +41,14 @@ final class UsageSource {
         }
     }
 
-    private enum Result {
+    enum Result {
         case limits([UsageLimit])
         case needsLogin
         case notApplicable        // z. B. API-Schlüssel statt Abo
         case failed(String)
     }
 
-    private func apply(_ r: Result) {
+    func apply(_ r: Result) {
         running = false
         switch r {
         case .limits(let l):
@@ -139,6 +139,11 @@ final class UsageSource {
 
         lock.lock(); let j = answer; lock.unlock()
         guard let j else { return .failed(timedOut ? "keine Antwort innerhalb von 25 s" : "Claude Code hat sich ohne Antwort beendet") }
+        return read(j)
+    }
+
+    /// What Claude Code answered, as the app needs it.
+    static func read(_ j: [String: Any]) -> Result {
         guard let outer = j["response"] as? [String: Any], outer["subtype"] as? String == "success",
               let r = outer["response"] as? [String: Any] else { return .failed("unerwartete Antwort") }
         // Ohne Anmeldung meldet Claude Code ebenfalls „keine Limits“ – dann fehlt aber auch die Abo-Art.

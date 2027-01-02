@@ -193,7 +193,7 @@ final class MeetingDetector {
             let since = browserSince ?? Date()
             browserSince = since
             let waited = Date().timeIntervalSince(since)
-            if cam || calendarHint() || waited >= browserGrace {
+            if Self.browserCounts(camera: cam, hint: calendarHint(), waited: waited, grace: browserGrace) {
                 browserCounts = true
             } else {
                 let work = DispatchWorkItem { [weak self] in self?.evaluate() }
@@ -204,8 +204,7 @@ final class MeetingDetector {
             browserSince = nil
         }
 
-        // Kamera allein zaehlt nur, wenn ueberhaupt eine Call-App oder ein Browser laeuft (nicht Photo Booth).
-        rawCall = callMic || browserCounts || (cam && !apps.isEmpty)
+        rawCall = Self.isCall(callMic: callMic, browser: browserCounts, camera: cam, appRuns: !apps.isEmpty)
 
         if rawCall {
             releaseWork?.cancel(); releaseWork = nil
@@ -280,8 +279,7 @@ final class MeetingDetector {
         guard !apps.isEmpty,
               let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
         else { return false }
-        let screens = NSScreen.screens.map(\.frame.size)
-        var strips = 0
+        var found: [CGSize] = []
         for w in list {
             guard let pid = w[kCGWindowOwnerPID as String] as? pid_t,
                   let bundle = apps[pid] ?? NSRunningApplication(processIdentifier: pid)?.bundleIdentifier,
@@ -290,6 +288,15 @@ final class MeetingDetector {
                   let bd = w[kCGWindowBounds as String] as? NSDictionary,
                   let r = CGRect(dictionaryRepresentation: bd as CFDictionary)
             else { continue }
+            found.append(r.size)
+        }
+        return Self.covers(found, screens: NSScreen.screens.map(\.frame.size))
+    }
+
+    /// Do these windows, all above the normal ones, look like the frame around a shared screen?
+    static func covers(_ windows: [CGSize], screens: [CGSize]) -> Bool {
+        var strips = 0
+        for r in windows {
             for s in screens {
                 let fullW = r.width >= s.width * 0.95, fullH = r.height >= s.height * 0.9
                 if fullW && fullH { return true }
@@ -299,9 +306,15 @@ final class MeetingDetector {
         return strips >= 2
     }
 
+    /// A browser with the microphone is a call at once with camera or calendar, otherwise after a few seconds (dictation, voice search).
+    static func browserCounts(camera: Bool, hint: Bool, waited: TimeInterval, grace: TimeInterval) -> Bool { camera || hint || waited >= grace }
+
+    /// Kamera allein zaehlt nur, wenn ueberhaupt eine Call-App oder ein Browser laeuft (nicht Photo Booth).
+    static func isCall(callMic: Bool, browser: Bool, camera: Bool, appRuns: Bool) -> Bool { callMic || browser || (camera && appRuns) }
+
     // MARK: Helfer
 
-    private static func matches(_ bundle: String, _ prefixes: [String]) -> Bool {
+    static func matches(_ bundle: String, _ prefixes: [String]) -> Bool {
         prefixes.contains { bundle.hasPrefix($0) }
     }
 
